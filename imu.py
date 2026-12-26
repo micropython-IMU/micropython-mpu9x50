@@ -70,6 +70,8 @@ class MPU6050(object):
     _I2Cerror = "I2C failure when communicating with IMU"
     _mpu_addr = (104, 105)  # addresses of MPU9150/MPU6050. There can be two devices
     _chip_id = 104
+    _ACCEL_SCALE = (16384, 8192, 4096, 2048)  # LSB/g per range index 0-3
+    _GYRO_SCALE = (131, 65.5, 32.8, 16.4)  # LSB/(deg/s) per range index 0-3
 
     def __init__(self, side_str, device_addr=None, transposition=(0, 1, 2), scaling=(1, 1, 1)):
 
@@ -271,7 +273,7 @@ class MPU6050(object):
         else:
             raise ValueError("Filter coefficient must be between 0 and 6")
 
-    # accelerometer range
+    # accelerometer range (Cached, assuming nothing else is writing to IMU)
     @property
     def accel_range(self):
         """
@@ -279,12 +281,7 @@ class MPU6050(object):
         Value:              0   1   2   3
         for range +/-:      2   4   8   16  g
         """
-        try:
-            self._read(self.buf1, 0x1C, self.mpu_addr)
-            ari = self.buf1[0] // 8
-        except OSError:
-            raise MPUException(self._I2Cerror)
-        return ari
+        return self._accel_range
 
     @accel_range.setter
     def accel_range(self, accel_range):
@@ -299,10 +296,11 @@ class MPU6050(object):
                 self._write(ar_bytes[accel_range], 0x1C, self.mpu_addr)
             except OSError:
                 raise MPUException(self._I2Cerror)
+            self._accel_range = accel_range
         else:
             raise ValueError("accel_range can only be 0, 1, 2 or 3")
 
-    # gyroscope range
+    # gyroscope range (Cached, assuming nothing else is writing to IMU)
     @property
     def gyro_range(self):
         """
@@ -310,13 +308,7 @@ class MPU6050(object):
         Value:              0   1   2    3
         for range +/-:      250 500 1000 2000  degrees/second
         """
-        # set range
-        try:
-            self._read(self.buf1, 0x1B, self.mpu_addr)
-            gri = self.buf1[0] // 8
-        except OSError:
-            raise MPUException(self._I2Cerror)
-        return gri
+        return self._gyro_range
 
     @gyro_range.setter
     def gyro_range(self, gyro_range):
@@ -333,6 +325,7 @@ class MPU6050(object):
                 )  # Sets fchoice = b11 which enables filter
             except OSError:
                 raise MPUException(self._I2Cerror)
+            self._gyro_range = gyro_range
         else:
             raise ValueError("gyro_range can only be 0, 1, 2 or 3")
 
@@ -355,10 +348,10 @@ class MPU6050(object):
         self._accel._ivector[0] = bytes_toint(self.buf6[0], self.buf6[1])
         self._accel._ivector[1] = bytes_toint(self.buf6[2], self.buf6[3])
         self._accel._ivector[2] = bytes_toint(self.buf6[4], self.buf6[5])
-        scale = (16384, 8192, 4096, 2048)
-        self._accel._vector[0] = self._accel._ivector[0] / scale[self.accel_range]
-        self._accel._vector[1] = self._accel._ivector[1] / scale[self.accel_range]
-        self._accel._vector[2] = self._accel._ivector[2] / scale[self.accel_range]
+        scale = self._ACCEL_SCALE[self._accel_range]
+        self._accel._vector[0] = self._accel._ivector[0] / scale
+        self._accel._vector[1] = self._accel._ivector[1] / scale
+        self._accel._vector[2] = self._accel._ivector[2] / scale
 
     def get_accel_irq(self):
         """
@@ -389,10 +382,10 @@ class MPU6050(object):
         self._gyro._ivector[0] = bytes_toint(self.buf6[0], self.buf6[1])
         self._gyro._ivector[1] = bytes_toint(self.buf6[2], self.buf6[3])
         self._gyro._ivector[2] = bytes_toint(self.buf6[4], self.buf6[5])
-        scale = (131, 65.5, 32.8, 16.4)
-        self._gyro._vector[0] = self._gyro._ivector[0] / scale[self.gyro_range]
-        self._gyro._vector[1] = self._gyro._ivector[1] / scale[self.gyro_range]
-        self._gyro._vector[2] = self._gyro._ivector[2] / scale[self.gyro_range]
+        scale = self._GYRO_SCALE[self._gyro_range]
+        self._gyro._vector[0] = self._gyro._ivector[0] / scale
+        self._gyro._vector[1] = self._gyro._ivector[1] / scale
+        self._gyro._vector[2] = self._gyro._ivector[2] / scale
 
     def get_gyro_irq(self):
         """
